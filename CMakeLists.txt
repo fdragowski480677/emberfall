@@ -1,0 +1,20 @@
+cmake_minimum_required(VERSION 3.22)
+project(Emberfall LANGUAGES CXX)
+
+set(CMAKE_CXX_STANDARD 17)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
+if(NOT CMAKE_BUILD_TYPE)
+  set(CMAKE_BUILD_TYPE Release)
+endif()
+
+find_package(SFML 3 COMPONENTS Graphics Window System REQUIRED)
+
+file(GLOB_RECURSE SOURCES CONFIGURE_DEPENDS src/*.cpp)
+add_executable(emberfall ${SOURCES})
+target_include_directories(emberfall PRIVATE src)
+target_link_libraries(emberfall PRIVATE SFML::Graphics SFML::Window SFML::System)
+if(MSVC)
+  target_compile_options(emberfall PRIVATE /W4)
+else()
+  target_compile_options(emberfall PRIVATE -Wall -Wextra -Wpedantic)
+endif()
