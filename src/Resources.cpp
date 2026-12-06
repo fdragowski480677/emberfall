@@ -1,6 +1,7 @@
 #include "Resources.h"
 
 #include <array>
+#include <filesystem>
 #include <stdexcept>
 
 Resources::Resources()
@@ -18,7 +19,7 @@ Resources::Resources()
         "C:/Windows/Fonts/arialbd.ttf",
     };
     for (const char* path : candidates) {
-        if (font_.openFromFile(path))
+        if (std::filesystem::exists(path) && font_.openFromFile(path))
             return;
     }
     throw std::runtime_error("no usable font found; put a .ttf at assets/font.ttf");

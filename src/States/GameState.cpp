@@ -14,6 +14,7 @@ constexpr int kMapWidth = 64;
 constexpr int kMapHeight = 48;
 constexpr float kTileSize = 32.f;
 const sf::Vector2f kCameraSize{640.f, 360.f}; // half the window: 2x pixel zoom
+constexpr int kSpawnSteps = 24;               // farthest walk (in tiles) a new slime starts from
 } // namespace
 
 sf::Texture GameState::makeTexture(const sf::Image& image)
@@ -57,14 +58,17 @@ void GameState::startNextWave()
     const float blueChance = std::min(0.6f, 0.12f * static_cast<float>(wave_ - 1));
     std::uniform_real_distribution<float> unit(0.f, 1.f);
 
+    // Slimes appear just out of sight (the margin covers the King's doubled sprite).
+    const sf::Vector2f margin{64.f, 64.f};
+    const sf::FloatRect hidden(camera_.getCenter() - kCameraSize / 2.f - margin, kCameraSize + margin * 2.f);
     for (int i = 0; i < count; ++i) {
         const SlimeKind kind = unit(rng_) < blueChance ? SlimeKind::Blue : SlimeKind::Green;
-        enemies_.push_back(std::make_unique<Enemy>(
-            slimeTexture_, map_.randomOpenPosition(rng_, player_->position(), 320.f), kind, rng_()));
+        enemies_.push_back(
+            std::make_unique<Enemy>(slimeTexture_, map_.spawnPoint(rng_, hidden, kSpawnSteps), kind, rng_()));
     }
     if (kingWave)
-        enemies_.push_back(std::make_unique<Enemy>(
-            slimeTexture_, map_.randomOpenPosition(rng_, player_->position(), 420.f), SlimeKind::King, rng_()));
+        enemies_.push_back(std::make_unique<Enemy>(slimeTexture_, map_.spawnPoint(rng_, hidden, kSpawnSteps),
+                                                   SlimeKind::King, rng_()));
 
     banner_.setString(kingWave ? "Wave " + std::to_string(wave_) + "  -  a Slime King stirs!"
                                : "Wave " + std::to_string(wave_));
@@ -78,6 +82,7 @@ void GameState::update(float dt)
 {
     player_->setInputEnabled(game_.window().hasFocus());
     player_->update(dt, map_);
+    map_.updateFlow(player_->position());
     for (auto& enemy : enemies_) {
         enemy->setTarget(player_->position());
         enemy->update(dt, map_);
@@ -164,9 +169,11 @@ void GameState::separateEnemies()
             const float minDist = (a.hitbox().size.x + b.hitbox().size.x) * 0.5f;
             const sf::Vector2f d = a.position() - b.position();
             const float dist = d.length();
-            if (dist >= minDist || dist < 0.001f)
+            if (dist >= minDist)
                 continue;
-            const sf::Vector2f push = d / dist * ((minDist - dist) * 0.5f);
+            // Slimes spawned on the same tile sit exactly on top of each other; split them sideways.
+            const sf::Vector2f away = dist > 0.001f ? d / dist : sf::Vector2f{1.f, 0.f};
+            const sf::Vector2f push = away * ((minDist - dist) * 0.5f);
             a.moveBy(push, map_);
             b.moveBy(-push, map_);
         }

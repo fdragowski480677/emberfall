@@ -20,7 +20,7 @@ SlimeStats statsFor(SlimeKind kind)
 {
     switch (kind) {
     case SlimeKind::Blue: return {105.f, 3, {20.f, 12.f}, 1.f, {110, 170, 255}, 300.f};
-    case SlimeKind::King: return {62.f, 14, {38.f, 22.f}, 2.f, {235, 120, 70}, 480.f};
+    case SlimeKind::King: return {62.f, 14, {28.f, 20.f}, 2.f, {235, 120, 70}, 480.f};
     default: return {72.f, 2, {20.f, 12.f}, 1.f, {130, 230, 110}, 240.f};
     }
 }
@@ -45,11 +45,14 @@ void Enemy::update(float dt, const TileMap& map)
 
     const sf::Vector2f toTarget = target_ - position_;
     const float distance = toTarget.length();
-    const bool chasing = distance < s.aggroRange && distance > 1.f;
+    // On the same tile head straight for the player; otherwise follow the path around obstacles.
+    const sf::Vector2f path = map.flowDirection(position_);
+    const bool chasing = path != sf::Vector2f{} || distance < 48.f;
+    const bool alert = distance < s.aggroRange;
 
     sf::Vector2f dir;
     if (chasing) {
-        dir = toTarget / distance;
+        dir = path != sf::Vector2f{} ? path : distance > 1.f ? toTarget / distance : sf::Vector2f{};
     } else {
         wanderTimer_ -= dt;
         if (wanderTimer_ <= 0.f) {
@@ -65,7 +68,7 @@ void Enemy::update(float dt, const TileMap& map)
         dir = wanderDir_;
     }
 
-    movement_.accelerate(dir, dt, chasing ? 1.f : 0.45f);
+    movement_.accelerate(dir, dt, chasing ? (alert ? 1.f : 0.7f) : 0.45f);
     movement_.update(dt);
     const auto [blockedX, blockedY] = moveBy(movement_.velocity() * dt, map);
     if (blockedX)
@@ -75,7 +78,7 @@ void Enemy::update(float dt, const TileMap& map)
     if (!chasing && (blockedX || blockedY))
         wanderTimer_ = 0.f; // pick a new direction instead of pushing into a tree
 
-    animation_.play("hop", chasing ? 1.7f : 1.f);
+    animation_.play("hop", alert ? 1.7f : 1.f);
     animation_.update(dt);
     syncSprite();
 }

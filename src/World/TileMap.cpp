@@ -98,6 +98,15 @@ void TileMap::generate(std::mt19937& rng)
             if (isSolid(x, y))
                 set(x, y, Tile::Grass);
 
+    // The horizontal path crosses every column, so walking the middle column to it
+    // links the glade with the rest of the map.
+    int pathY = 4;
+    while (pathY < height_ - 5 && at(mx, pathY) != Tile::Path)
+        ++pathY;
+    for (int y = std::min(my, pathY); y <= std::max(my, pathY); ++y)
+        if (isSolid(mx, y))
+            set(mx, y, Tile::Path);
+
     // A thick forest border closes the arena.
     for (int y = 0; y < height_; ++y)
         for (int x = 0; x < width_; ++x)
@@ -183,21 +192,85 @@ bool TileMap::collides(const sf::FloatRect& rect) const
     return false;
 }
 
-sf::Vector2f TileMap::randomOpenPosition(std::mt19937& rng, sf::Vector2f awayFrom, float minDistance) const
+sf::Vector2f TileMap::spawnPoint(std::mt19937& rng, const sf::FloatRect& keepOut, int maxSteps) const
 {
-    std::uniform_int_distribution<int> rx(2, width_ - 3), ry(2, height_ - 3);
-    for (int attempt = 0; attempt < 500; ++attempt) {
-        const int x = rx(rng), y = ry(rng);
-        // Require a 3x3 clear patch so big enemies don't spawn wedged into trees.
-        bool clear = true;
-        for (int dy = -1; dy <= 1 && clear; ++dy)
-            for (int dx = -1; dx <= 1 && clear; ++dx)
-                clear = !isSolid(x + dx, y + dy);
-        const sf::Vector2f p{(x + 0.5f) * tileSize_, (y + 0.5f) * tileSize_};
-        if (clear && (p - awayFrom).length() >= minDistance)
-            return p;
+    std::vector<sf::Vector2i> inRange, outOfRange;
+    for (int y = 1; y < height_ - 1; ++y)
+        for (int x = 1; x < width_ - 1; ++x) {
+            const int steps = flowDistance(x, y);
+            if (steps < 0 || keepOut.contains(tileCenter(x, y)))
+                continue;
+            // Require a 3x3 open patch so big enemies don't spawn wedged into trees.
+            bool open = true;
+            for (int dy = -1; dy <= 1 && open; ++dy)
+                for (int dx = -1; dx <= 1 && open; ++dx)
+                    open = flowDistance(x + dx, y + dy) >= 0;
+            if (open)
+                (steps <= maxSteps ? inRange : outOfRange).push_back({x, y});
+        }
+
+    const std::vector<sf::Vector2i>& pool = inRange.empty() ? outOfRange : inRange;
+    if (!pool.empty()) {
+        std::uniform_int_distribution<std::size_t> pick(0, pool.size() - 1);
+        const sf::Vector2i tile = pool[pick(rng)];
+        return tileCenter(tile.x, tile.y);
     }
-    return center();
+    // Everything reachable is on screen (the generated paths rule this out): use the farthest tile.
+    if (flow_.empty())
+        return center();
+    const int index = static_cast<int>(std::max_element(flow_.begin(), flow_.end()) - flow_.begin());
+    return tileCenter(index % width_, index / width_);
+}
+
+void TileMap::updateFlow(sf::Vector2f target)
+{
+    const int tx = static_cast<int>(std::floor(target.x / tileSize_));
+    const int ty = static_cast<int>(std::floor(target.y / tileSize_));
+    if (!inside(tx, ty) || flowTarget_ == ty * width_ + tx)
+        return;
+    flowTarget_ = ty * width_ + tx;
+    flow_.assign(tiles_.size(), -1);
+    flow_[static_cast<std::size_t>(flowTarget_)] = 0;
+    std::vector<sf::Vector2i> queue{{tx, ty}};
+    for (std::size_t head = 0; head < queue.size(); ++head) {
+        const sf::Vector2i c = queue[head];
+        for (const sf::Vector2i d : {sf::Vector2i{1, 0}, {-1, 0}, {0, 1}, {0, -1}}) {
+            const sf::Vector2i n = c + d;
+            if (isSolid(n.x, n.y) || flowDistance(n.x, n.y) >= 0)
+                continue;
+            flow_[static_cast<std::size_t>(n.y * width_ + n.x)] = flowDistance(c.x, c.y) + 1;
+            queue.push_back(n);
+        }
+    }
+}
+
+int TileMap::flowDistance(int tx, int ty) const
+{
+    return inside(tx, ty) && !flow_.empty() ? flow_[static_cast<std::size_t>(ty * width_ + tx)] : -1;
+}
+
+sf::Vector2f TileMap::flowDirection(sf::Vector2f from) const
+{
+    const int tx = static_cast<int>(std::floor(from.x / tileSize_));
+    const int ty = static_cast<int>(std::floor(from.y / tileSize_));
+    const int here = flowDistance(tx, ty);
+    if (here <= 0)
+        return {};
+    const sf::Vector2f offset = tileCenter(tx, ty) - from;
+    sf::Vector2f best;
+    float bestDrift = tileSize_;
+    for (const sf::Vector2i d : {sf::Vector2i{1, 0}, {-1, 0}, {0, 1}, {0, -1}}) {
+        const int there = flowDistance(tx + d.x, ty + d.y);
+        // Of equally short steps prefer the lane we are already in.
+        const float drift = d.x ? std::abs(offset.y) : std::abs(offset.x);
+        if (there < 0 || there >= here || drift >= bestDrift)
+            continue;
+        bestDrift = drift;
+        // Slide into the lane's centre so wide bodies don't snag on corners.
+        const float slide = drift < 2.f ? 0.f : std::clamp((d.x ? offset.y : offset.x) / 3.f, -4.f, 4.f);
+        best = d.x ? sf::Vector2f{static_cast<float>(d.x), slide} : sf::Vector2f{slide, static_cast<float>(d.y)};
+    }
+    return best == sf::Vector2f{} ? best : best.normalized();
 }
 
 void TileMap::render(sf::RenderTarget& target) const { target.draw(ground_); }

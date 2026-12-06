@@ -29,8 +29,10 @@ void Game::run()
                 window_.close();
             else if (!states_.empty())
                 states_.back()->handleEvent(*event);
+            // Apply stack changes before the next event, so it reaches the new top state:
+            // two quick Escapes must open and close the pause menu, not open two of them.
+            applyPending();
         }
-        applyPending();
 
         if (!states_.empty())
             states_.back()->update(dt);

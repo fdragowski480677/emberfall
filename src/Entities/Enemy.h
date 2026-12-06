@@ -6,7 +6,7 @@
 
 enum class SlimeKind { Green, Blue, King };
 
-// A slime that wanders until the player comes close, then gives chase.
+// A slime that paths toward the player, speeding up once it is close.
 class Enemy : public Entity {
 public:
     Enemy(const sf::Texture& texture, sf::Vector2f position, SlimeKind kind, unsigned seed);
