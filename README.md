@@ -37,6 +37,10 @@ The game uses a common system font (DejaVu Sans, Liberation Sans, Noto Sans or
 Arial). To use another one, save it as `assets/font.ttf` and start the game
 from the repository root.
 
+## License
+
+MIT, see `LICENSE`.
+
 ## Layout
 
 | Path | Contents |
